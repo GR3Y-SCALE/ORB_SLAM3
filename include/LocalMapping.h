@@ -93,7 +93,7 @@ public:
     unsigned int mInitSect;
     unsigned int mIdxInit;
     unsigned int mnKFs;
-    double mFirstTs;
+    double mFirstTs = 0.0;
     int mnMatchesInliers;
 
     // For debugging (erase in normal mode)
@@ -163,7 +163,9 @@ protected:
 
     std::list<KeyFrame*> mlNewKeyFrames;
 
-    KeyFrame* mpCurrentKeyFrame;
+    // Initialised here: upstream left it indeterminate until the first keyframe,
+    // so GetCurrKFTime() (via System::GetTimeFromIMUInit) could dereference garbage.
+    KeyFrame* mpCurrentKeyFrame = nullptr;
 
     std::list<MapPoint*> mlpRecentAddedMapPoints;
 
