@@ -91,3 +91,10 @@ my_settings.txt
 borrar/*
 
 */ExecMean.txt
+build*/
+lib/
+result
+result-*
+Thirdparty/g2o/config.h
+Thirdparty/*/lib/
+Thirdparty/*/build/
