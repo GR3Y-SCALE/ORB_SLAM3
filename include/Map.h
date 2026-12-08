@@ -24,7 +24,9 @@
 #include "KeyFrame.h"
 
 #include <set>
+#ifdef ORB_SLAM3_HAS_PANGOLIN
 #include <pangolin/pangolin.h>
+#endif
 #include <mutex>
 
 #include <boost/serialization/base_object.hpp>
@@ -188,7 +190,7 @@ protected:
 
 
     // View of the map in aerial sight (for the AtlasViewer)
-    GLubyte* mThumbnail;
+    unsigned char* mThumbnail; // was GLubyte* (the same type); spelled out so OpenGL headers are not needed
 
     bool mIsInUse;
     bool mHasTumbnail;

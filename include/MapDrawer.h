@@ -24,7 +24,11 @@
 #include"MapPoint.h"
 #include"KeyFrame.h"
 #include "Settings.h"
+// ORB_SLAM3_HAS_PANGOLIN is defined by CMake when the library is built with
+// Pangolin. Without it the drawing methods do not exist.
+#ifdef ORB_SLAM3_HAS_PANGOLIN
 #include<pangolin/pangolin.h>
+#endif
 
 #include<mutex>
 
@@ -43,12 +47,14 @@ public:
 
     Atlas* mpAtlas;
 
+#ifdef ORB_SLAM3_HAS_PANGOLIN
     void DrawMapPoints();
     void DrawKeyFrames(const bool bDrawKF, const bool bDrawGraph, const bool bDrawInertialGraph, const bool bDrawOptLba);
     void DrawCurrentCamera(pangolin::OpenGlMatrix &Twc);
+    void GetCurrentOpenGLCameraMatrix(pangolin::OpenGlMatrix &M, pangolin::OpenGlMatrix &MOw);
+#endif
     void SetCurrentCameraPose(const Sophus::SE3f &Tcw);
     void SetReferenceKeyFrame(KeyFrame *pKF);
-    void GetCurrentOpenGLCameraMatrix(pangolin::OpenGlMatrix &M, pangolin::OpenGlMatrix &MOw);
 
 private:
 

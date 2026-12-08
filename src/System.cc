@@ -21,7 +21,9 @@
 #include "System.h"
 #include "Converter.h"
 #include <thread>
+#ifdef ORB_SLAM3_HAS_PANGOLIN
 #include <pangolin/pangolin.h>
+#endif
 #include <iomanip>
 #include <openssl/md5.h>
 #include <boost/serialization/base_object.hpp>
@@ -226,6 +228,10 @@ System::System(const string &strVocFile, const string &strSettingsFile, const eS
     //usleep(10*1000*1000);
 
     //Initialize the Viewer thread and launch
+#ifndef ORB_SLAM3_HAS_PANGOLIN
+    if(bUseViewer)
+        cout << "ORB-SLAM3 was built without Pangolin: running without the viewer." << endl;
+#else
     if(bUseViewer)
     //if(false) // TODO
     {
@@ -235,6 +241,7 @@ System::System(const string &strVocFile, const string &strSettingsFile, const eS
         mpLoopCloser->mpViewer = mpViewer;
         mpViewer->both = mpFrameDrawer->both;
     }
+#endif
 
     // Fix verbosity
     Verbose::SetTh(Verbose::VERBOSITY_QUIET);
@@ -1334,6 +1341,12 @@ vector<cv::KeyPoint> System::GetTrackedKeyPointsUn()
 {
     unique_lock<mutex> lock(mMutexState);
     return mTrackedKeyPointsUn;
+}
+
+bool System::IsInertialBA2Done()
+{
+    Map* pMap = mpAtlas->GetCurrentMap();
+    return pMap && pMap->GetIniertialBA2();
 }
 
 double System::GetTimeFromIMUInit()

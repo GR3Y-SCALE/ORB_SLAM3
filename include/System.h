@@ -179,6 +179,9 @@ public:
 
     // For debugging
     double GetTimeFromIMUInit();
+    // True once the second inertial bundle adjustment of the current map is done
+    // (about 15 s after IMU initialisation); scale and gravity are settled from then on.
+    bool IsInertialBA2Done();
     bool isLost();
     bool isFinished();
 

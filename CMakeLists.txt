@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 2.8)
-project(ORB_SLAM3)
+cmake_minimum_required(VERSION 3.16)
+project(ORB_SLAM3 LANGUAGES C CXX)
 
 IF(NOT CMAKE_BUILD_TYPE)
   SET(CMAKE_BUILD_TYPE Release)
@@ -7,51 +7,49 @@ ENDIF()
 
 MESSAGE("Build type: " ${CMAKE_BUILD_TYPE})
 
+option(ORB_SLAM3_BUILD_EXAMPLES "Build the example programs (they need Pangolin for the viewer)." OFF)
+option(ORB_SLAM3_WITH_PANGOLIN "Build the Pangolin viewer if Pangolin is found." ON)
+# Upstream always built with -march=native. That makes the binaries specific to
+# the build machine, so it is opt-in here. Everything that includes ORB-SLAM3's
+# headers must be compiled with the same choice (Eigen's alignment depends on it).
+option(ORB_SLAM3_MARCH_NATIVE "Compile with -march=native." OFF)
+
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS}  -Wall   -O3")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall   -O3")
-set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -march=native")
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -march=native")
-
-# Check C++11 or C++0x support
-include(CheckCXXCompilerFlag)
-CHECK_CXX_COMPILER_FLAG("-std=c++11" COMPILER_SUPPORTS_CXX11)
-CHECK_CXX_COMPILER_FLAG("-std=c++0x" COMPILER_SUPPORTS_CXX0X)
-if(COMPILER_SUPPORTS_CXX11)
-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
-   add_definitions(-DCOMPILEDWITHC11)
-   message(STATUS "Using flag -std=c++11.")
-elseif(COMPILER_SUPPORTS_CXX0X)
-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++0x")
-   add_definitions(-DCOMPILEDWITHC0X)
-   message(STATUS "Using flag -std=c++0x.")
-else()
-   message(FATAL_ERROR "The compiler ${CMAKE_CXX_COMPILER} has no C++11 support. Please use a different C++ compiler.")
+if(ORB_SLAM3_MARCH_NATIVE)
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=native")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=native")
 endif()
 
-LIST(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake_modules)
-
-find_package(OpenCV 4.4)
-   if(NOT OpenCV_FOUND)
-      message(FATAL_ERROR "OpenCV > 4.4 not found.")
-   endif()
-
+find_package(OpenCV 4.4 REQUIRED)
 MESSAGE("OPENCV VERSION:")
 MESSAGE(${OpenCV_VERSION})
 
-find_package(Eigen3 3.1.0 REQUIRED)
-find_package(Pangolin REQUIRED)
-find_package(realsense2)
+find_package(Eigen3 3.1.0 REQUIRED NO_MODULE)
+find_package(Boost REQUIRED COMPONENTS serialization)
+find_package(OpenSSL REQUIRED)
+find_package(Threads REQUIRED)
+if(ORB_SLAM3_WITH_PANGOLIN)
+  find_package(Pangolin QUIET)
+endif()
+find_package(realsense2 QUIET)
+
+include(GNUInstallDirs)
 
 include_directories(
 ${PROJECT_SOURCE_DIR}
 ${PROJECT_SOURCE_DIR}/include
 ${PROJECT_SOURCE_DIR}/include/CameraModels
 ${PROJECT_SOURCE_DIR}/Thirdparty/Sophus
-${EIGEN3_INCLUDE_DIR}
-${Pangolin_INCLUDE_DIRS}
 )
 
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/lib)
+# The two bundled libraries. Upstream built DBoW2 separately (build.sh) and
+# linked both by path; here they are ordinary targets of this build.
+add_subdirectory(Thirdparty/DBoW2)
+add_subdirectory(Thirdparty/g2o)
 
 add_library(${PROJECT_NAME} SHARED
 src/System.cc
@@ -113,17 +111,88 @@ include/SerializationUtils.h
 include/Config.h
 include/Settings.h)
 
-add_subdirectory(Thirdparty/g2o)
+target_include_directories(${PROJECT_NAME} PUBLIC
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/include/CameraModels>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/Thirdparty/Sophus>)
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_14)
+target_link_libraries(${PROJECT_NAME} PUBLIC
+  ${OpenCV_LIBS}
+  Eigen3::Eigen
+  DBoW2
+  g2o
+  Boost::serialization
+  OpenSSL::Crypto
+  Threads::Threads)
 
-target_link_libraries(${PROJECT_NAME}
-${OpenCV_LIBS}
-${EIGEN3_LIBS}
-${Pangolin_LIBRARIES}
-${PROJECT_SOURCE_DIR}/Thirdparty/DBoW2/lib/libDBoW2.so
-${PROJECT_SOURCE_DIR}/Thirdparty/g2o/lib/libg2o.so
--lboost_serialization
--lcrypto
-)
+if(Pangolin_FOUND)
+  message(STATUS "Pangolin found: building the viewer.")
+  # Public: MapDrawer.h and Map.h only use Pangolin when this is defined.
+  target_compile_definitions(${PROJECT_NAME} PUBLIC ORB_SLAM3_HAS_PANGOLIN)
+  target_include_directories(${PROJECT_NAME} PUBLIC ${Pangolin_INCLUDE_DIRS})
+  target_link_libraries(${PROJECT_NAME} PUBLIC ${Pangolin_LIBRARIES})
+  set(ORB_SLAM3_HAS_PANGOLIN 1)
+else()
+  message(STATUS "No Pangolin: building without the viewer (System ignores bUseViewer).")
+  set(ORB_SLAM3_HAS_PANGOLIN 0)
+endif()
+
+# ---------------------------------------------------------------------------
+# Install: libraries, headers, the ORB vocabulary and a CMake package, so other
+# projects can
+#   find_package(ORB_SLAM3 REQUIRED)
+#   target_link_libraries(my_node ORB_SLAM3::ORB_SLAM3)
+# The vocabulary's path is in ORB_SLAM3_VOCABULARY after find_package.
+# ---------------------------------------------------------------------------
+include(CMakePackageConfigHelpers)
+
+install(TARGETS ${PROJECT_NAME} DBoW2 g2o EXPORT ORB_SLAM3Targets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# Headers keep the source layout: ORB-SLAM3's own headers include the bundled
+# libraries as "Thirdparty/DBoW2/DBoW2/BowVector.h" etc.
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/include
+        FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+install(DIRECTORY Thirdparty/DBoW2/DBoW2 Thirdparty/DBoW2/DUtils
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/Thirdparty/DBoW2
+        FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+install(DIRECTORY Thirdparty/g2o/g2o
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/Thirdparty/g2o
+        FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+install(FILES ${PROJECT_SOURCE_DIR}/Thirdparty/g2o/config.h
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/Thirdparty/g2o)
+install(DIRECTORY Thirdparty/Sophus/sophus
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/ORB_SLAM3/Thirdparty/Sophus
+        FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+
+# The vocabulary ships compressed (ORBvoc.txt is ~140 MB).
+set(ORB_SLAM3_VOC ${CMAKE_CURRENT_BINARY_DIR}/Vocabulary/ORBvoc.txt)
+add_custom_command(OUTPUT ${ORB_SLAM3_VOC}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/Vocabulary
+        COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_CURRENT_BINARY_DIR}/Vocabulary
+                ${CMAKE_COMMAND} -E tar xzf ${PROJECT_SOURCE_DIR}/Vocabulary/ORBvoc.txt.tar.gz
+        DEPENDS ${PROJECT_SOURCE_DIR}/Vocabulary/ORBvoc.txt.tar.gz
+        COMMENT "Extracting the ORB vocabulary")
+add_custom_target(orb_vocabulary ALL DEPENDS ${ORB_SLAM3_VOC})
+install(FILES ${ORB_SLAM3_VOC} DESTINATION ${CMAKE_INSTALL_DATADIR}/ORB_SLAM3/Vocabulary)
+install(DIRECTORY Examples/ DESTINATION ${CMAKE_INSTALL_DATADIR}/ORB_SLAM3/Examples
+        FILES_MATCHING PATTERN "*.yaml")
+
+install(EXPORT ORB_SLAM3Targets NAMESPACE ORB_SLAM3::
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ORB_SLAM3)
+configure_package_config_file(
+        ${PROJECT_SOURCE_DIR}/cmake/ORB_SLAM3Config.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/ORB_SLAM3Config.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ORB_SLAM3
+        PATH_VARS CMAKE_INSTALL_DATADIR)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ORB_SLAM3Config.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/ORB_SLAM3)
+
+if(ORB_SLAM3_BUILD_EXAMPLES)
+
 
 # If RealSense SDK is found the library is added and its examples compiled
 if(realsense2_FOUND)
@@ -388,3 +457,5 @@ if(realsense2_FOUND)
             Examples_old/Stereo-Inertial/stereo_inertial_realsense_D435i.cc)
     target_link_libraries(stereo_inertial_realsense_D435i_old ${PROJECT_NAME})
 endif()
+
+endif() # ORB_SLAM3_BUILD_EXAMPLES

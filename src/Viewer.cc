@@ -18,7 +18,9 @@
 
 
 #include "Viewer.h"
+#ifdef ORB_SLAM3_HAS_PANGOLIN
 #include <pangolin/pangolin.h>
+#endif
 
 #include <mutex>
 
@@ -161,6 +163,11 @@ bool Viewer::ParseViewerParamFile(cv::FileStorage &fSettings)
 
 void Viewer::Run()
 {
+#ifndef ORB_SLAM3_HAS_PANGOLIN
+    // Built without Pangolin: there is nothing to draw. System never starts
+    // this thread in that case; finish at once if someone does.
+    SetFinish();
+#else
     mbFinished = false;
     mbStopped = false;
 
@@ -381,6 +388,7 @@ void Viewer::Run()
     }
 
     SetFinish();
+#endif // ORB_SLAM3_HAS_PANGOLIN
 }
 
 void Viewer::RequestFinish()

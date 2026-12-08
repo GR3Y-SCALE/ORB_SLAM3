@@ -1,0 +1,22 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# Same dependencies the library was built against; the exported targets link
+# them by name.
+find_dependency(Threads)
+find_dependency(OpenCV)
+find_dependency(Eigen3)
+find_dependency(Boost COMPONENTS serialization)
+find_dependency(OpenSSL)
+if (@ORB_SLAM3_HAS_PANGOLIN@)
+    find_dependency(Pangolin)
+endif ()
+
+set(ORB_SLAM3_HAS_PANGOLIN @ORB_SLAM3_HAS_PANGOLIN@)
+set(ORB_SLAM3_MARCH_NATIVE @ORB_SLAM3_MARCH_NATIVE@)
+# The ORB vocabulary every ORB_SLAM3::System needs.
+set(ORB_SLAM3_VOCABULARY "@PACKAGE_CMAKE_INSTALL_DATADIR@/ORB_SLAM3/Vocabulary/ORBvoc.txt")
+set(ORB_SLAM3_EXAMPLES_DIR "@PACKAGE_CMAKE_INSTALL_DATADIR@/ORB_SLAM3/Examples")
+
+include("${CMAKE_CURRENT_LIST_DIR}/ORB_SLAM3Targets.cmake")
